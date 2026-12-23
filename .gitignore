@@ -1,0 +1,6 @@
+node_modules/
+*.tgz
+coverage/
+.DS_Store
+Thumbs.db
+bao-cao-kiem-tra-*.txt

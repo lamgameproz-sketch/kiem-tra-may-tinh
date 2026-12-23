@@ -1,0 +1,55 @@
+{
+  "name": "kiem-tra-may-tinh",
+  "version": "1.0.0",
+  "description": "Công cụ kiểm tra máy tính tiếng Việt: bàn phím (kể cả bàn phím gaming), virus & bảo mật, log sự kiện, phần cứng, mạng và báo cáo tổng hợp.",
+  "type": "module",
+  "bin": {
+    "kiem-tra": "bin/kiem-tra.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/kiem-tra.js",
+    "test": "node --test",
+    "check": "node --check bin/kiem-tra.js && node --check src/cli.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "kiem-tra",
+    "may-tinh",
+    "chan-doan",
+    "keyboard-test",
+    "kiem-tra-ban-phim",
+    "gaming-keyboard",
+    "windows",
+    "cli",
+    "vietnamese",
+    "system-info",
+    "security",
+    "event-log"
+  ],
+  "license": "MIT",
+  "author": "lamgameproz-sketch",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lamgameproz-sketch/kiem-tra-may-tinh.git"
+  },
+  "homepage": "https://github.com/lamgameproz-sketch/kiem-tra-may-tinh#readme",
+  "bugs": {
+    "url": "https://github.com/lamgameproz-sketch/kiem-tra-may-tinh/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "os": [
+    "win32",
+    "linux",
+    "darwin"
+  ]
+}
