@@ -291,7 +291,8 @@ test('runBackgroundDaemon chế độ once=true không ghi lock/status/nhật k�
 });
 
 test('buildBackgroundStatusLines hiển thị trạng thái chạy, cảnh báo gần nhất và tự khởi động', () => {
-  const paths = getBackgroundPaths('C:\\data\\kt');
+  const dir = path.resolve(os.tmpdir(), 'kiem-tra-bg-display');
+  const paths = getBackgroundPaths(dir);
   const running = stripAnsi(buildBackgroundStatusLines({
     status: {
       running: true,
@@ -327,7 +328,8 @@ test('buildBackgroundStatusLines hiển thị trạng thái chạy, cảnh báo 
   assert.match(running, /Defender: bật\s+·\s+Bảo vệ thời gian thực: tắt/);
   assert.match(running, /Đã bật \(HKCU Run: kiem-tra-may-tinh · launcher\.vbs\)/);
   assert.match(running, /kiem-tra autostart install/);
-  assert.match(running, /Thư mục dữ liệu\s+C:\\data\\kt/);
+  assert.ok(running.includes(`Thư mục dữ liệu  ${paths.dir}`), 'phải hiển thị đúng thư mục dữ liệu');
+  assert.ok(running.includes(`Nhật ký          ${paths.log}`), 'phải hiển thị đúng tệp nhật ký');
 
   const stopped = stripAnsi(buildBackgroundStatusLines({
     status: { running: false, pid: null, intervalMinutes: null, last: null, paths },

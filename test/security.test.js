@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   analyzeHosts,
@@ -108,10 +110,13 @@ test('analyzeStartupEntries bỏ qua mục tự khởi động của chính kiem
   assert.equal(fake.flags.length, 2);
 
   // Thư mục dữ liệu tuỳ chỉnh (KIEM_TRA_HOME) cũng được nhận đúng launcher của công cụ.
-  const custom = 'C:\\du-lieu\\kt-custom\\launcher.vbs';
+  const custom = path.join(os.tmpdir(), 'kt-custom', 'launcher.vbs');
   const customCommand = `wscript.exe //B //NoLogo "${custom}"`;
   assert.equal(isOwnAutostartEntry('kiem-tra-may-tinh', customCommand, custom), true);
-  assert.equal(isOwnAutostartEntry('kiem-tra-may-tinh', customCommand, 'C:\\du-lieu\\khac\\launcher.vbs'), false);
+  assert.equal(
+    isOwnAutostartEntry('kiem-tra-may-tinh', customCommand, path.join(os.tmpdir(), 'khac', 'launcher.vbs')),
+    false,
+  );
 });
 
 test('analyzeStartupEntries chấp nhận mảng rỗng hoặc dữ liệu sai kiểu', () => {
