@@ -55,12 +55,53 @@ export const MENU_ITEMS = [
     desc: 'Chạy tất cả mục kiểm tra và lưu báo cáo .txt (kèm xem trên màn hình).',
   },
   {
-    id: 'about',
+    id: 'background',
     key: '8',
+    title: 'Chạy nền & tự khởi động',
+    desc: 'Theo dõi máy ẩn trong nền, tự khởi động cùng Windows, xem trạng thái và bật/tắt.',
+  },
+  {
+    id: 'about',
+    key: '9',
     title: 'Hướng dẫn & thông tin',
     desc: 'Cách dùng, phím tắt và giới hạn của công cụ.',
   },
 ];
+
+const TOUCH_MENU_ITEM = {
+  id: 'touch',
+  title: 'Kiểm tra màn hình cảm ứng',
+  desc: 'Chạm 9 điểm cảm ứng — chỉ phản ứng với ngón tay, chuột không có tác dụng.',
+};
+
+/**
+ * Danh sách mục menu cho một phiên làm việc.
+ * Mục "Kiểm tra màn hình cảm ứng" chỉ được chèn vào khi phát hiện màn hình cảm ứng;
+ * máy không có màn hình cảm ứng sẽ không thấy mục này.
+ */
+export function buildMenuItems({ touchscreen = null } = {}) {
+  const base = MENU_ITEMS.slice();
+  const items = touchscreen && touchscreen.detected
+    ? [...base.slice(0, 2), { ...TOUCH_MENU_ITEM }, ...base.slice(2)]
+    : base;
+  return items.map((item, index) => ({ ...item, key: String(index + 1) }));
+}
+
+/**
+ * Đổi phím số người dùng bấm thành chỉ số mục menu.
+ * 1–9 chọn mục tương ứng; 0 chọn mục thứ 10 (khi menu có đủ 10 mục).
+ * @returns {number|null}
+ */
+export function quickSelectIndex(name, sequence, count = 0) {
+  const keyName = String(name || '').toLowerCase();
+  const seq = typeof sequence === 'string' ? sequence : '';
+  let digit = null;
+  if (/^[0-9]$/.test(keyName)) digit = keyName;
+  else if (/^[0-9]$/.test(seq)) digit = seq;
+  if (digit === null) return null;
+  const index = digit === '0' ? 9 : Number(digit) - 1;
+  return index >= 0 && index < count ? index : null;
+}
 
 export function platformLabel(platform = process.platform) {
   if (platform === 'win32') return 'Windows';
@@ -293,15 +334,10 @@ export function runMenu({ initialIndex = 0, meta = {}, items = MENU_ITEMS } = {}
         return;
       }
 
-      // Chọn nhanh bằng số 1..N
+      // Chọn nhanh bằng số 1..9 (và 0 cho mục thứ 10)
       const seq = typeof sequence === 'string' ? sequence : '';
-      let digit = null;
-      if (/^[1-9]$/.test(name)) digit = name;
-      else if (/^[1-9]$/.test(seq)) digit = seq;
-      if (digit) {
-        const idx = Number(digit) - 1;
-        if (idx >= 0 && idx < items.length) finish(idx);
-      }
+      const quickIndex = quickSelectIndex(name, seq, items.length);
+      if (quickIndex !== null) finish(quickIndex);
     };
 
     stdin.on('keypress', onKeypress);

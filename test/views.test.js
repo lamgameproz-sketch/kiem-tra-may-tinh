@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { setColorEnabled, stripAnsi } from '../src/ui.js';
+import { isPagerBackKey } from '../src/pager.js';
 import { renderLogsLines } from '../src/checks/logs.js';
 import { renderHardwareLines } from '../src/checks/hardware.js';
 import { renderNetworkLines } from '../src/checks/network.js';
@@ -66,6 +67,19 @@ function networkReport(overrides = {}) {
     ...overrides,
   };
 }
+
+test('isPagerBackKey nhận Enter/Esc/Q/Backspace để quay lại menu', () => {
+  assert.equal(isPagerBackKey({ name: 'backspace' }, '\x7f'), true);
+  assert.equal(isPagerBackKey({}, '\x7f'), true);
+  assert.equal(isPagerBackKey({}, '\b'), true);
+  assert.equal(isPagerBackKey({ name: 'escape' }), true);
+  assert.equal(isPagerBackKey({ name: 'return' }), true);
+  assert.equal(isPagerBackKey({ name: 'enter' }), true);
+  assert.equal(isPagerBackKey({ name: 'q' }), true);
+  assert.equal(isPagerBackKey({ name: 'down' }, '\x1b[B'), false);
+  assert.equal(isPagerBackKey({ name: 'b' }), false);
+  assert.equal(isPagerBackKey({ name: 's' }), false);
+});
 
 // ---------------------------------------------------------------------------
 // Logs

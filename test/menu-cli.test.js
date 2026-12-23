@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { setColorEnabled, stripAnsi } from '../src/ui.js';
@@ -10,6 +12,8 @@ import {
   MENU_ITEMS,
   moveSelection,
   buildMenuLines,
+  buildMenuItems,
+  quickSelectIndex,
   platformLabel,
 } from '../src/menu.js';
 import {
@@ -59,12 +63,52 @@ test('parseArgs: mặc định và các lệnh alias', () => {
   assert.equal(ALIASES.security, 'virus');
   assert.equal(ALIASES.net, 'network');
   assert.equal(ALIASES['ban-phim'], 'keyboard');
+  assert.equal(ALIASES.touch, 'touch');
+  assert.equal(ALIASES['cam-ung'], 'touch');
+  assert.equal(ALIASES.bg, 'background');
+  assert.equal(ALIASES['chay-nen'], 'background');
+  assert.equal(ALIASES.autostart, 'autostart');
+  assert.equal(ALIASES['tu-khoi-dong'], 'autostart');
   assert.equal(ALIASES.help, 'help');
   assert.equal(ALIASES.version, 'version');
 
-  for (const cmd of ['info', 'virus', 'logs', 'hardware', 'network', 'report', 'keyboard', 'about', 'menu']) {
+  for (const cmd of ['info', 'virus', 'logs', 'hardware', 'network', 'report', 'keyboard', 'touch', 'background', 'autostart', 'about', 'menu']) {
     assert.equal(parseArgs([cmd]).opts.command, cmd);
   }
+});
+
+test('parseArgs: tuỳ chọn nền, tự khởi động và lệnh con autostart', () => {
+  const start = parseArgs(['background', '--start', '--interval', '30']);
+  assert.equal(start.opts.command, 'background');
+  assert.equal(start.opts.backgroundAction, 'start');
+  assert.equal(start.opts.interval, 30);
+  assert.equal(start.opts.intervalSet, true);
+  assert.deepEqual(start.errors, []);
+
+  const once = parseArgs(['bg', '--once', '--json']);
+  assert.equal(once.opts.backgroundAction, 'once');
+  assert.equal(once.opts.json, true);
+  assert.deepEqual(once.errors, []);
+
+  const auto = parseArgs(['autostart', 'install', '--interval=60', '--json']);
+  assert.equal(auto.opts.command, 'autostart');
+  assert.equal(auto.opts.subcommand, 'install');
+  assert.equal(auto.opts.interval, 60);
+  assert.equal(auto.opts.json, true);
+  assert.deepEqual(auto.errors, []);
+
+  const status = parseArgs(['autostart']);
+  assert.equal(status.opts.command, 'autostart');
+  assert.equal(status.opts.subcommand, null);
+  assert.equal(status.opts.interval, 15);
+  assert.deepEqual(status.errors, []);
+
+  const conflict = parseArgs(['background', '--once', '--start']);
+  assert.ok(conflict.errors.some((e) => /Chỉ chọn một/.test(e)));
+  const badInterval = parseArgs(['background', '--start', '--interval', '0']);
+  assert.ok(badInterval.errors.some((e) => /--interval/.test(e)));
+  const missingInterval = parseArgs(['background', '--start', '--interval']);
+  assert.ok(missingInterval.errors.some((e) => /--interval/.test(e)));
 });
 
 test('parseArgs: tuỳ chọn có giá trị và cờ', () => {
@@ -125,12 +169,12 @@ test('parseArgs: báo lỗi với giá trị thiếu hoặc không hợp lệ', 
 // Menu
 // ---------------------------------------------------------------------------
 
-test('MENU_ITEMS có đủ 8 mục và mô tả tiếng Việt', () => {
-  assert.equal(MENU_ITEMS.length, 8);
-  assert.deepEqual(MENU_ITEMS.map((i) => i.key), ['1', '2', '3', '4', '5', '6', '7', '8']);
+test('MENU_ITEMS có đủ 9 mục và mô tả tiếng Việt', () => {
+  assert.equal(MENU_ITEMS.length, 9);
+  assert.deepEqual(MENU_ITEMS.map((i) => i.key), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
   assert.deepEqual(
     MENU_ITEMS.map((i) => i.id),
-    ['system', 'keyboard', 'security', 'logs', 'hardware', 'network', 'report', 'about'],
+    ['system', 'keyboard', 'security', 'logs', 'hardware', 'network', 'report', 'background', 'about'],
   );
   for (const item of MENU_ITEMS) {
     assert.ok(item.title.length > 3);
@@ -140,6 +184,37 @@ test('MENU_ITEMS có đủ 8 mục và mô tả tiếng Việt', () => {
   assert.equal(platformLabel('linux'), 'Linux');
   assert.equal(platformLabel('darwin'), 'macOS');
   assert.equal(platformLabel('freebsd'), 'freebsd');
+});
+
+test('buildMenuItems ẩn mục cảm ứng khi máy không có màn hình cảm ứng và chèn vào khi có', () => {
+  const without = buildMenuItems();
+  assert.equal(without.length, 9);
+  assert.ok(!without.some((i) => i.id === 'touch'));
+  assert.deepEqual(without.map((i) => i.key), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+
+  const notTouch = buildMenuItems({ touchscreen: { detected: false } });
+  assert.equal(notTouch.length, 9);
+  assert.ok(!notTouch.some((i) => i.id === 'touch'));
+
+  const withTouch = buildMenuItems({ touchscreen: { detected: true } });
+  assert.equal(withTouch.length, 10);
+  assert.deepEqual(withTouch.map((i) => i.id), [
+    'system', 'keyboard', 'touch', 'security', 'logs', 'hardware', 'network', 'report', 'background', 'about',
+  ]);
+  assert.deepEqual(withTouch.map((i) => i.key), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+  assert.equal(withTouch[2].title, 'Kiểm tra màn hình cảm ứng');
+  assert.match(withTouch[2].desc, /chỉ phản ứng với ngón tay/i);
+});
+
+test('quickSelectIndex ánh xạ phím số, 0 cho mục 10 và bỏ qua phím khác', () => {
+  assert.equal(quickSelectIndex('1', '1', 9), 0);
+  assert.equal(quickSelectIndex('9', '9', 9), 8);
+  assert.equal(quickSelectIndex('0', '0', 9), null);
+  assert.equal(quickSelectIndex('0', '0', 10), 9);
+  assert.equal(quickSelectIndex('', '3', 9), 2);
+  assert.equal(quickSelectIndex('5', '5', 4), null);
+  assert.equal(quickSelectIndex('a', 'a', 9), null);
+  assert.equal(quickSelectIndex('down', '', 9), null);
 });
 
 test('moveSelection di chuyển vòng tròn, nhảy đầu/cuối, trang và tự cuộn', () => {
@@ -171,7 +246,7 @@ test('buildMenuLines hiển thị tiêu đề, ngữ cảnh, mục đang chọn 
   for (const item of MENU_ITEMS) assert.ok(text.includes(item.title), `thiếu mục ${item.title}`);
   assert.match(text, /❯ 1\. Tổng quan hệ thống/);
   assert.match(text, /▸ CPU, RAM, bo mạch chủ/);
-  assert.match(text, /1-8: chọn nhanh/);
+  assert.match(text, /1-9: chọn nhanh/);
   assert.doesNotMatch(text, /dùng ↑\/↓ để xem thêm/);
 
   const second = stripAnsi(buildMenuLines({ state: { index: 1, scroll: 0 }, width: 76, rows: 24, meta }).join('\n'));
@@ -179,18 +254,18 @@ test('buildMenuLines hiển thị tiêu đề, ngữ cảnh, mục đang chọn 
   assert.match(second, /▸ Test phím thường và phím gaming/);
   assert.doesNotMatch(second, /❯ 1\./);
 
-  const last = stripAnsi(buildMenuLines({ state: { index: 7, scroll: 7 }, width: 76, rows: 24, meta }).join('\n'));
-  assert.match(last, /❯ 8\. Hướng dẫn & thông tin/);
+  const last = stripAnsi(buildMenuLines({ state: { index: 8, scroll: 8 }, width: 76, rows: 24, meta }).join('\n'));
+  assert.match(last, /❯ 9\. Hướng dẫn & thông tin/);
   assert.match(last, /▸ Cách dùng, phím tắt/);
 });
 
 test('buildMenuLines cuộn khi cửa sổ thấp để mục đang chọn luôn hiển thị', () => {
   const meta = { hostname: 'PC-TEST', user: 'an', platformLabel: 'Windows' };
-  const lines = buildMenuLines({ state: { index: 7, scroll: 0 }, width: 76, rows: 15, meta });
+  const lines = buildMenuLines({ state: { index: 8, scroll: 0 }, width: 76, rows: 15, meta });
   const text = stripAnsi(lines.join('\n'));
-  assert.match(text, /❯ 8\. Hướng dẫn & thông tin/);
+  assert.match(text, /❯ 9\. Hướng dẫn & thông tin/);
   assert.match(text, /dùng ↑\/↓ để xem thêm/);
-  assert.match(text, /3–8\/8/);
+  assert.match(text, /4–9\/9/);
   assert.ok(!text.includes('1. Tổng quan hệ thống'));
   assert.match(text, /▸ Cách dùng, phím tắt/);
   assert.ok(lines.length <= 15, `menu vượt quá số dòng: ${lines.length}`);
@@ -212,10 +287,18 @@ test('buildHelpLines và buildAboutLines chứa hướng dẫn cần thiết', (
   assert.match(help, /--scan/);
   assert.match(help, /--output/);
   assert.match(help, /--compat/);
+  assert.match(help, /--interval/);
+  assert.match(help, /autostart/);
+  assert.match(help, /touch/);
+  assert.match(help, /Backspace/);
 
   const about = stripAnsi(buildAboutLines(100).join('\n'));
   assert.match(about, /HƯỚNG DẪN & THÔNG TIN/);
   assert.match(about, /kiem-tra keyboard/);
+  assert.match(about, /kiem-tra background/);
+  assert.match(about, /kiem-tra autostart/);
+  assert.match(about, /Enter\/Esc\/Backspace/);
+  assert.match(about, /quay lại menu/);
   assert.match(about, /LƯU Ý QUAN TRỌNG/);
   assert.match(about, /không gửi lên Internet/);
   assert.match(about, /Ctrl\+Alt\+Del/);
@@ -225,8 +308,13 @@ test('buildHelpLines và buildAboutLines chứa hướng dẫn cần thiết', (
 // Tích hợp CLI (tiến trình con)
 // ---------------------------------------------------------------------------
 
-function runCli(args) {
-  return spawnSync(process.execPath, [BIN, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 15000 });
+function runCli(args, options = {}) {
+  return spawnSync(process.execPath, [BIN, ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 15000,
+    env: { ...process.env, ...(options.env || {}) },
+  });
 }
 
 test('CLI: --version in đúng phiên bản', () => {
@@ -247,11 +335,48 @@ test('CLI: --help và không có TTY in trợ giúp', () => {
 });
 
 test('CLI: lỗi tham số trả mã thoát 2', () => {
-  for (const args of [['--bogus'], ['filexyz'], ['logs', '--days', '0'], ['virus', '--output', 'x.txt'], ['info', '--scan'], ['report', '--json', '--stdout']]) {
+  const badCases = [
+    ['--bogus'], ['filexyz'], ['logs', '--days', '0'], ['virus', '--output', 'x.txt'], ['info', '--scan'],
+    ['report', '--json', '--stdout'], ['background', '--once', '--start'], ['background', '--interval', '0'],
+    ['background', '--status', '--interval', '5'], ['background', '--run', '--json'],
+    ['info', 'extra1', 'extra2'], ['info', '--interval', '5'], ['autostart', 'bogus'],
+    ['autostart', 'status', '--interval', '5'], ['autostart', 'status', 'extra'], ['background', '--start', 'extra'],
+  ];
+  for (const args of badCases) {
     const res = runCli(args);
     assert.equal(res.status, 2, `mã thoát sai cho: ${args.join(' ')}`);
     assert.match(res.stderr, /Lỗi:/);
     assert.match(res.stderr, /kiem-tra --help/);
+  }
+});
+
+test('CLI: background/autostart --status --json đọc đúng thư mục KIEM_TRA_HOME', () => {
+  const home = mkdtempSync(join(tmpdir(), 'kiem-tra-bg-cli-'));
+  try {
+    const env = { KIEM_TRA_HOME: home };
+    const res = runCli(['background', '--status', '--json'], { env });
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+    assert.equal(data.status.running, false);
+    assert.equal(data.status.pid, null);
+    assert.equal(data.status.last, null);
+    assert.equal(data.status.paths.dir, home);
+    assert.equal(data.autostart.supported, process.platform === 'win32');
+    assert.equal(typeof data.autostart.enabled, 'boolean');
+
+    const auto = runCli(['autostart', 'status', '--json'], { env });
+    assert.equal(auto.status, 0, auto.stderr);
+    const autoData = JSON.parse(auto.stdout);
+    assert.equal(autoData.status.paths.dir, home);
+    assert.equal(autoData.autostart.launcherPath, join(home, 'launcher.vbs'));
+
+    const stop = runCli(['background', '--stop', '--json'], { env });
+    assert.equal(stop.status, 0, stop.stderr);
+    const stopData = JSON.parse(stop.stdout);
+    assert.equal(stopData.wasRunning, false);
+    assert.equal(stopData.stopped, false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

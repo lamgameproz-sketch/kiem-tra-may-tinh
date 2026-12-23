@@ -10,8 +10,8 @@ import {
 } from './ui.js';
 import { errorMessage, formatDate } from './util.js';
 import { VERSION, REPOSITORY_URL } from './version.js';
-import { runMenu, platformLabel } from './menu.js';
-import { runPager } from './pager.js';
+import { runMenu, platformLabel, buildMenuItems } from './menu.js';
+import { runPager, runWithSpinner } from './pager.js';
 import {
   FOOTER_DEFAULT,
   buildErrorLines,
@@ -20,28 +20,52 @@ import {
   runDataScreen,
   openSecurityView,
   openKeyboardView,
+  openTouchView,
 } from './actions.js';
 import { getSystemInfo, buildSystemLines } from './checks/system.js';
 import { getSecurityReport, renderSecurityLines, runDefenderQuickScan } from './checks/security.js';
 import { getEventLogs, renderLogsLines } from './checks/logs.js';
 import { getHardwareReport, renderHardwareLines } from './checks/hardware.js';
 import { getNetworkReport, renderNetworkLines } from './checks/network.js';
+import { getTouchscreenInfo, describeTouchscreen } from './touch/detect.js';
 import {
   collectFullReport,
   saveReportFile,
   defaultReportFilename,
   reportSummaryLines,
 } from './checks/report.js';
+import {
+  BACKGROUND_DEFAULT_INTERVAL,
+  BACKGROUND_MIN_INTERVAL,
+  BACKGROUND_MAX_INTERVAL,
+  getBackgroundDir,
+  getBackgroundStatus,
+  getAutostartStatus,
+  startBackground,
+  stopBackground,
+  installAutostart,
+  uninstallAutostart,
+  runBackgroundDaemon,
+  runBackgroundOnce,
+  buildBackgroundStatusLines,
+  buildBackgroundOnceLines,
+  buildBackgroundStartLines,
+  buildBackgroundStopLines,
+  buildAutostartResultLines,
+} from './background.js';
 
 export const ALIASES = {
   menu: 'menu',
   info: 'info', system: 'info', sys: 'info',
   keyboard: 'keyboard', key: 'keyboard', keys: 'keyboard', 'ban-phim': 'keyboard',
+  touch: 'touch', touchscreen: 'touch', 'cam-ung': 'touch', 'man-hinh-cam-ung': 'touch',
   virus: 'virus', security: 'virus', 'bao-mat': 'virus',
   logs: 'logs', log: 'logs',
   hardware: 'hardware',
   network: 'network', net: 'network',
   report: 'report',
+  background: 'background', bg: 'background', 'chay-nen': 'background',
+  autostart: 'autostart', 'tu-khoi-dong': 'autostart',
   about: 'about',
   help: 'help',
   version: 'version',
@@ -61,6 +85,10 @@ export function parseArgs(argv) {
     compat: false,
     help: false,
     version: false,
+    interval: BACKGROUND_DEFAULT_INTERVAL,
+    intervalSet: false,
+    backgroundAction: null,
+    subcommand: null,
   };
   const errors = [];
 
@@ -79,6 +107,33 @@ export function parseArgs(argv) {
     if (arg === '--scan') { opts.scan = true; continue; }
     if (arg === '--compat') { opts.compat = true; continue; }
     if (arg === '--stdout') { opts.stdout = true; continue; }
+    if (arg === '--status' || arg === '--once' || arg === '--start' || arg === '--stop' || arg === '--run') {
+      const action = arg.slice(2);
+      if (opts.backgroundAction && opts.backgroundAction !== action) {
+        errors.push('Chỉ chọn một trong các tuỳ chọn --status, --once, --start, --stop, --run.');
+      } else {
+        opts.backgroundAction = action;
+      }
+      continue;
+    }
+
+    if (arg === '--interval' || arg.startsWith('--interval=')) {
+      let value;
+      if (arg.startsWith('--interval=')) value = arg.slice('--interval='.length);
+      else {
+        value = argv[i + 1];
+        i += 1;
+      }
+      if (value === undefined) {
+        errors.push('Thiếu giá trị cho --interval (phút, 1-1440).');
+      } else if (!/^\d+$/.test(value) || Number(value) < BACKGROUND_MIN_INTERVAL || Number(value) > BACKGROUND_MAX_INTERVAL) {
+        errors.push(`--interval phải là số nguyên từ ${BACKGROUND_MIN_INTERVAL} đến ${BACKGROUND_MAX_INTERVAL} (phút).`);
+      } else {
+        opts.interval = Number(value);
+        opts.intervalSet = true;
+      }
+      continue;
+    }
 
     if (arg === '--days' || arg.startsWith('--days=')) {
       let value;
@@ -118,6 +173,7 @@ export function parseArgs(argv) {
       continue;
     }
     if (!opts.command) opts.command = arg;
+    else if (!opts.subcommand && ALIASES[opts.command] === 'autostart') opts.subcommand = arg;
     else errors.push(`Đối số không hợp lệ: ${arg}`);
   }
 
@@ -151,7 +207,7 @@ export function buildHelpLines() {
   const cmd = (s) => `  ${c.boldWhite(s.padEnd(34))} ${c.gray('')}`;
   const lines = [];
   lines.push(`${c.boldCyan('KIỂM TRA MÁY TÍNH')}  ${c.gray(`·  kiem-tra v${VERSION}`)}`);
-  lines.push(c.gray('Chẩn đoán nhanh máy tính bằng tiếng Việt: bàn phím, virus, log, phần cứng, mạng.'));
+  lines.push(c.gray('Chẩn đoán nhanh máy tính bằng tiếng Việt: bàn phím, cảm ứng, virus, log, phần cứng, mạng, chạy nền.'));
   if (REPOSITORY_URL) lines.push(c.gray(`GitHub: ${REPOSITORY_URL}`));
   lines.push('');
   lines.push(h('CÁCH DÙNG'));
@@ -163,18 +219,21 @@ export function buildHelpLines() {
     ['menu', 'Mở menu tương tác'],
     ['info, system', 'Tổng quan hệ thống (CPU, RAM, OS, ổ đĩa, uptime)'],
     ['keyboard', 'Kiểm tra bàn phím (cần terminal tương tác)'],
+    ['touch', 'Kiểm tra màn hình cảm ứng (menu chỉ hiện khi máy có cảm ứng)'],
     ['virus, security', 'Kiểm tra virus & bảo mật'],
     ['logs', 'Log System + Application (mặc định 7 ngày)'],
     ['hardware', 'Sức khỏe ổ đĩa, dung lượng, RAM, pin, tải CPU'],
     ['network', 'Bộ điều hợp, IP, gateway, DNS, ping, TCP'],
     ['report', 'Báo cáo tổng hợp, lưu file .txt'],
+    ['background', 'Xem/tắt/bật tiến trình nền ẩn và kiểm tra nền một lần'],
+    ['autostart <lệnh>', 'Tự khởi động cùng Windows: install | uninstall | status'],
     ['about', 'Hướng dẫn & thông tin'],
   ];
   for (const [name, desc] of commands) lines.push(`  ${c.boldCyan(name.padEnd(20))} ${desc}`);
   lines.push('');
   lines.push(h('TUỲ CHỌN CHUNG'));
   const common = [
-    ['--json', 'Xuất JSON (info, virus, logs, hardware, network, report)'],
+    ['--json', 'Xuất JSON (info, touch, virus, logs, hardware, network, report, background, autostart)'],
     ['--no-color / --color', 'Tắt / bật màu (mặc định tự nhận biết terminal)'],
     ['--no-pager', 'In trực tiếp ra màn hình, không mở trình xem cuộn'],
     ['-h, --help', 'Hiển thị trợ giúp này'],
@@ -189,21 +248,37 @@ export function buildHelpLines() {
     ['logs --days <1-90>', 'Số ngày lấy log (mặc định 7)'],
     ['report --output <file>', 'Lưu báo cáo vào đường dẫn chỉ định'],
     ['report --stdout', 'In toàn bộ báo cáo ra màn hình, không lưu file'],
+    ['background --status', 'Xem trạng thái tiến trình nền và tự khởi động (mặc định)'],
+    ['background --once', 'Kiểm tra nền một lần rồi in kết quả'],
+    ['background --start', 'Khởi động tiến trình nền ẩn (không cần tự khởi động)'],
+    ['background --stop', 'Dừng tiến trình nền đang chạy'],
+    ['background --run', 'Vòng lặp nền ẩn (dùng nội bộ bởi --start / launcher)'],
+    [`background --interval <${BACKGROUND_MIN_INTERVAL}-${BACKGROUND_MAX_INTERVAL}>`, 'Chu kỳ kiểm tra nền tính bằng phút (mặc định 15)'],
+    ['autostart install [--interval N]', 'Bật tự khởi động cùng Windows (HKCU Run) và chạy nền'],
+    ['autostart uninstall', 'Tắt tự khởi động cùng Windows và dừng tiến trình nền'],
+    ['autostart status', 'Xem trạng thái tự khởi động (giống background --status)'],
   ];
-  for (const [name, desc] of extra) lines.push(`  ${c.bold(name.padEnd(20))} ${desc}`);
+  for (const [name, desc] of extra) lines.push(`  ${c.bold(name.padEnd(30))} ${desc}`);
   lines.push('');
   lines.push(h('VÍ DỤ'));
   for (const ex of [
     'kiem-tra',
     'kiem-tra keyboard',
+    'kiem-tra touch',
     'kiem-tra virus --scan',
     'kiem-tra logs --days 3 --no-color',
     'kiem-tra info --json > thong-tin.json',
     'kiem-tra report --output "C:\\Users\\me\\Desktop\\bao-cao.txt"',
+    'kiem-tra background --once',
+    'kiem-tra autostart install --interval 15',
   ]) lines.push(`  ${c.gray('$')} ${ex}`);
   lines.push('');
   lines.push(h('GHI CHÚ'));
-  lines.push(c.gray('  • Menu, kiểm tra bàn phím và trình xem cuộn cần cửa sổ terminal tương tác (TTY).'));
+  lines.push(c.gray('  • Menu, kiểm tra bàn phím/cảm ứng và trình xem cuộn cần cửa sổ terminal tương tác (TTY).'));
+  lines.push(c.gray('  • Trong màn hình xem, nhấn Enter/Esc/Backspace để quay lại menu; ở menu nhấn Q/Esc để thoát.'));
+  lines.push(c.gray('  • Mục "Kiểm tra màn hình cảm ứng" chỉ hiện trong menu khi máy được nhận diện có màn hình cảm ứng;'));
+  lines.push(c.gray('    trang kiểm tra mở cục bộ và chỉ tính thao tác cảm ứng, không nhận chuột/bàn phím.'));
+  lines.push(c.gray('  • Tiến trình nền ẩn chỉ đọc Defender, dung lượng ổ đĩa, pin, tải CPU và không gửi dữ liệu đi đâu.'));
   lines.push(c.gray('  • Kiểm tra virus là kiểm tra nhanh (Defender + dấu hiệu khởi động/hosts), không thay thế'));
   lines.push(c.gray('    phần mềm diệt virus chuyên dụng.'));
   lines.push(c.gray('  • Dữ liệu được xử lý cục bộ trên máy, không gửi lên Internet.'));
@@ -216,8 +291,39 @@ function validateOptions(command, opts) {
   if (opts.daysSet && command !== 'logs') errors.push('Tuỳ chọn --days chỉ dùng cho lệnh logs.');
   if ((opts.output !== null || opts.stdout) && command !== 'report') errors.push('Tuỳ chọn --output/--stdout chỉ dùng cho lệnh report.');
   if (opts.compat && command !== 'keyboard') errors.push('Tuỳ chọn --compat chỉ dùng cho lệnh keyboard.');
+
+  if (opts.backgroundAction && command !== 'background') {
+    errors.push('Các tuỳ chọn --status/--once/--start/--stop/--run chỉ dùng cho lệnh background.');
+  }
+  if (command === 'background' && opts.subcommand) {
+    errors.push(`Đối số không hợp lệ cho lệnh background: ${opts.subcommand}.`);
+  }
+  if (command === 'background' && opts.json && opts.backgroundAction === 'run') {
+    errors.push('Không dùng --json với background --run.');
+  }
+  if (command !== 'background' && command !== 'autostart' && opts.intervalSet) {
+    errors.push('Tuỳ chọn --interval chỉ dùng cho lệnh background hoặc autostart install.');
+  }
+  if (command === 'background' && opts.intervalSet) {
+    const action = opts.backgroundAction || 'status';
+    if (action !== 'run' && action !== 'start') {
+      errors.push('--interval chỉ dùng với background --start hoặc background --run.');
+    }
+  }
+
+  if (command === 'autostart') {
+    const sub = opts.subcommand || 'status';
+    if (!['install', 'uninstall', 'status'].includes(sub)) {
+      errors.push(`Lệnh con không hợp lệ cho autostart: ${opts.subcommand}. Dùng install, uninstall hoặc status.`);
+    } else if (opts.intervalSet && sub !== 'install') {
+      errors.push('--interval chỉ dùng với autostart install.');
+    }
+  } else if (command && opts.subcommand) {
+    errors.push(`Đối số không hợp lệ: ${opts.subcommand}`);
+  }
+
   if (opts.json) {
-    const jsonCommands = ['info', 'virus', 'logs', 'hardware', 'network', 'report'];
+    const jsonCommands = ['info', 'touch', 'virus', 'logs', 'hardware', 'network', 'report', 'background', 'autostart'];
     if (!jsonCommands.includes(command)) errors.push(`Lệnh ${command} không hỗ trợ --json.`);
   }
   if (command === 'report') {
@@ -225,6 +331,18 @@ function validateOptions(command, opts) {
     if (opts.stdout && opts.output !== null) errors.push('Không kết hợp --stdout với --output.');
   }
   return errors;
+}
+
+async function detectTouchscreenForMenu() {
+  try {
+    return await runWithSpinner(() => getTouchscreenInfo(), {
+      title: 'KIỂM TRA MÁY TÍNH',
+      message: 'Đang nhận diện màn hình cảm ứng',
+      hint: 'Mục kiểm tra cảm ứng chỉ hiện trong menu nếu máy có màn hình cảm ứng…',
+    });
+  } catch {
+    return null;
+  }
 }
 
 async function launchInteractive() {
@@ -235,13 +353,15 @@ async function launchInteractive() {
     try {
       meta = { hostname: os.hostname(), user: os.userInfo().username, platformLabel: platformLabel() };
     } catch { /* bỏ qua */ }
+    const touchscreen = await detectTouchscreenForMenu();
+    const items = buildMenuItems({ touchscreen });
     let lastIndex = 0;
     for (;;) {
-      const choice = await runMenu({ initialIndex: lastIndex, meta });
+      const choice = await runMenu({ initialIndex: lastIndex, meta, items });
       if (choice.id === 'quit') break;
       lastIndex = choice.index;
       try {
-        await runAction(choice.id);
+        await runAction(choice.id, { touchscreen });
       } catch (error) {
         await runPager({
           getLines: (w) => buildErrorLines('LỖI', errorMessage(error), w),
@@ -271,6 +391,121 @@ async function handleKeyboard(opts) {
     leaveFullScreen();
     showCursor();
   }
+  return 0;
+}
+
+async function handleTouch(opts) {
+  if (opts.json) {
+    writeJson(await getTouchscreenInfo());
+    return 0;
+  }
+  const interactive = process.stdin.isTTY && process.stdout.isTTY;
+  if (!interactive) {
+    const info = await getTouchscreenInfo();
+    const lines = [
+      c.boldCyan('KIỂM TRA MÀN HÌNH CẢM ỨNG'),
+      c.gray('─'.repeat(60)),
+      `  ${describeTouchscreen(info)}`,
+    ];
+    if (info.detected) {
+      lines.push(c.gray('  Cần chạy trong terminal tương tác (TTY) để mở trang kiểm tra cảm ứng trong trình duyệt.'));
+    } else {
+      lines.push(c.gray('  Mục "Kiểm tra màn hình cảm ứng" sẽ không hiện trong menu trên máy này.'));
+    }
+    printLines(lines);
+    return 0;
+  }
+  enterFullScreen();
+  try {
+    await openTouchView();
+  } finally {
+    leaveFullScreen();
+    showCursor();
+  }
+  return 0;
+}
+
+async function handleBackground(opts) {
+  const action = opts.backgroundAction || 'status';
+
+  if (action === 'run') {
+    // Vòng lặp nền ẩn, thường được gọi bởi --start hoặc launcher.vbs.
+    await runBackgroundDaemon({ intervalMinutes: opts.interval, dir: getBackgroundDir() });
+    return 0;
+  }
+
+  if (action === 'once') {
+    const status = await runBackgroundOnce();
+    if (opts.json) {
+      writeJson(status);
+      return 0;
+    }
+    printLines(buildBackgroundOnceLines(status, { width: 100 }));
+    return 0;
+  }
+
+  if (action === 'start') {
+    const result = await startBackground({ intervalMinutes: opts.interval });
+    if (opts.json) {
+      writeJson(result);
+      return result.started || result.alreadyRunning ? 0 : 1;
+    }
+    printLines(buildBackgroundStartLines(result, { width: 100 }));
+    return result.started || result.alreadyRunning ? 0 : 1;
+  }
+
+  if (action === 'stop') {
+    const result = await stopBackground();
+    if (opts.json) {
+      writeJson(result);
+      return result.error ? 1 : 0;
+    }
+    printLines(buildBackgroundStopLines(result, { width: 100 }));
+    return result.error ? 1 : 0;
+  }
+
+  const status = await getBackgroundStatus();
+  const autostart = await getAutostartStatus({ dir: status.paths.dir });
+  if (opts.json) {
+    writeJson({ status, autostart });
+    return 0;
+  }
+  const render = (w) => buildBackgroundStatusLines({ status, autostart, width: w });
+  const interactive = process.stdin.isTTY && process.stdout.isTTY && !opts.noPager;
+  if (interactive) {
+    enterFullScreen();
+    try {
+      await runPager({ getLines: render, footer: FOOTER_DEFAULT });
+    } finally {
+      leaveFullScreen();
+      showCursor();
+    }
+  } else {
+    printLines(render(100));
+  }
+  return 0;
+}
+
+async function handleAutostart(opts) {
+  const sub = opts.subcommand || 'status';
+  if (sub === 'status') {
+    return handleBackground({ ...opts, backgroundAction: 'status' });
+  }
+  if (sub === 'install') {
+    const result = await installAutostart({ intervalMinutes: opts.interval });
+    if (opts.json) {
+      writeJson(result);
+      return 0;
+    }
+    printLines(buildAutostartResultLines('install', result, { width: 100 }));
+    return 0;
+  }
+  const result = await uninstallAutostart();
+  if (opts.json) {
+    writeJson(result);
+    return 0;
+  }
+  printLines(buildAutostartResultLines('uninstall', result, { width: 100 }));
   return 0;
 }
 
@@ -478,7 +713,8 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (!command) {
-    const hasSpecific = opts.json || opts.scan || opts.daysSet || opts.output !== null || opts.stdout || opts.compat;
+    const hasSpecific = opts.json || opts.scan || opts.daysSet || opts.output !== null || opts.stdout || opts.compat
+      || opts.intervalSet || Boolean(opts.backgroundAction);
     if (hasSpecific) {
       printError('Cần chỉ định lệnh đi kèm tuỳ chọn này. Dùng "kiem-tra --help" để xem hướng dẫn.');
       return 2;
@@ -517,6 +753,12 @@ export async function main(argv = process.argv.slice(2)) {
         return await handleVirus(opts);
       case 'keyboard':
         return await handleKeyboard(opts);
+      case 'touch':
+        return await handleTouch(opts);
+      case 'background':
+        return await handleBackground(opts);
+      case 'autostart':
+        return await handleAutostart(opts);
       case 'report':
         return await handleReport(opts);
       case 'about':

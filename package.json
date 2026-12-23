@@ -1,7 +1,7 @@
 {
   "name": "kiem-tra-may-tinh",
-  "version": "1.0.0",
-  "description": "Công cụ kiểm tra máy tính tiếng Việt: bàn phím (kể cả bàn phím gaming), virus & bảo mật, log sự kiện, phần cứng, mạng và báo cáo tổng hợp.",
+  "version": "1.1.0",
+  "description": "Công cụ kiểm tra máy tính tiếng Việt: bàn phím (kể cả bàn phím gaming), màn hình cảm ứng, virus & bảo mật, log sự kiện, phần cứng, mạng, báo cáo tổng hợp và chạy nền tự khởi động.",
   "type": "module",
   "bin": {
     "kiem-tra": "bin/kiem-tra.js"
@@ -15,7 +15,7 @@
   "scripts": {
     "start": "node bin/kiem-tra.js",
     "test": "node --test",
-    "check": "node --check bin/kiem-tra.js && node --check src/cli.js"
+    "check": "node --check bin/kiem-tra.js && node --check src/cli.js && node --check src/background.js && node --check src/touch/detect.js && node --check src/touch/test.js"
   },
   "engines": {
     "node": ">=18"
@@ -27,6 +27,9 @@
     "keyboard-test",
     "kiem-tra-ban-phim",
     "gaming-keyboard",
+    "touchscreen-test",
+    "autostart",
+    "background",
     "windows",
     "cli",
     "vietnamese",

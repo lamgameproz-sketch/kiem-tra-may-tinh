@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   analyzeHosts,
   analyzeStartupEntries,
+  isOwnAutostartEntry,
   evaluateSecurity,
   formatDetectionResources,
   renderSecurityLines,
@@ -89,6 +90,28 @@ test('analyzeStartupEntries phát hiện mẫu hành vi đáng ngờ và bỏ qu
   assert.match(flags.find((f) => f.name === 'Updater').reasons.join(' '), /PowerShell/);
   assert.match(flags.find((f) => f.name === 'TempRun').reasons.join(' '), /thư mục tạm/);
   assert.match(flags.find((f) => f.name === 'Cert').reasons.join(' '), /công cụ hệ thống/);
+});
+
+test('analyzeStartupEntries bỏ qua mục tự khởi động của chính kiem-tra nhưng vẫn bắt mục giả mạo', () => {
+  const ownCommand = 'wscript.exe //B //NoLogo "C:\\Users\\me\\AppData\\Local\\kiem-tra-may-tinh\\launcher.vbs"';
+  const { total, flags } = analyzeStartupEntries([
+    { Location: 'HKCU Run', Name: 'kiem-tra-may-tinh', Command: ownCommand },
+  ]);
+  assert.equal(total, 1);
+  assert.equal(flags.length, 0);
+
+  // Tên giống nhưng trỏ tới tệp khác trong AppData vẫn bị cảnh báo.
+  const fake = analyzeStartupEntries([
+    { Location: 'HKCU Run', Name: 'kiem-tra-may-tinh', Command: 'wscript.exe "C:\\Users\\me\\AppData\\Local\\evil\\launcher.vbs"' },
+    { Location: 'HKCU Run', Name: 'evil-script', Command: ownCommand },
+  ]);
+  assert.equal(fake.flags.length, 2);
+
+  // Thư mục dữ liệu tuỳ chỉnh (KIEM_TRA_HOME) cũng được nhận đúng launcher của công cụ.
+  const custom = 'C:\\du-lieu\\kt-custom\\launcher.vbs';
+  const customCommand = `wscript.exe //B //NoLogo "${custom}"`;
+  assert.equal(isOwnAutostartEntry('kiem-tra-may-tinh', customCommand, custom), true);
+  assert.equal(isOwnAutostartEntry('kiem-tra-may-tinh', customCommand, 'C:\\du-lieu\\khac\\launcher.vbs'), false);
 });
 
 test('analyzeStartupEntries chấp nhận mảng rỗng hoặc dữ liệu sai kiểu', () => {

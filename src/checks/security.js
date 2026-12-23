@@ -22,6 +22,7 @@ import {
   truncate,
   visibleLength,
 } from '../ui.js';
+import { getBackgroundPaths } from '../background.js';
 
 const SECURITY_SCRIPT = `
 function Iso($d) {
@@ -142,6 +143,21 @@ const STARTUP_RULES = [
 const TEMP_EXEC_RE = /\\(appdata\\local\\temp|windows\\temp|users\\public|programdata)\\[^"]*\.(exe|scr|bat|cmd|vbs|js|ps1)\b/i;
 const KNOWN_UPDATER_RE = /(microsoft|windows|onedrive|teams|discord|slack|chrome|edge|spotify|zoom|dropbox|adobe|java|nvidia|realtek|intel|steam|epic games|telegram|zalo|google|mozilla|firefox|opera|brave|viber|nordvpn|sharex|lightshot)/i;
 
+// Mục tự khởi động do chính công cụ tạo (WScript chạy launcher.vbs ẩn trong thư mục dữ liệu).
+// Không tính là đáng ngờ để tránh tự báo nhầm; vẫn kiểm tra đúng tên, đúng wscript và đúng tệp launcher.
+const OWN_AUTOSTART_NAME = 'kiem-tra-may-tinh';
+const OWN_AUTOSTART_RE = /\bwscript(\.exe)?\b[\s\S]*\\kiem-tra-may-tinh\\launcher\.vbs"?\s*$/i;
+
+export function isOwnAutostartEntry(name, command, launcherPath = getBackgroundPaths().launcher) {
+  if (String(name || '').trim() !== OWN_AUTOSTART_NAME) return false;
+  const cmd = String(command || '').trim();
+  if (!/^wscript(\.exe)?\s/i.test(cmd)) return false;
+  const expected = path.resolve(launcherPath).toLowerCase();
+  const lower = cmd.toLowerCase();
+  const exactLauncher = lower.includes(expected) && /launcher\.vbs"?\s*$/i.test(cmd);
+  return exactLauncher || OWN_AUTOSTART_RE.test(cmd);
+}
+
 /**
  * Kiểm tra danh sách mục khởi động bằng các mẫu hành vi đáng ngờ.
  * @param {Array<{location?:string,name?:string,command?:string}>} entries
@@ -153,6 +169,7 @@ export function analyzeStartupEntries(entries = []) {
     const command = String(raw.command || raw.Command || '').trim();
     const location = String(raw.location || raw.Location || '').trim();
     if (!command) continue;
+    if (isOwnAutostartEntry(name, command)) continue;
     const reasons = [];
     for (const rule of STARTUP_RULES) {
       if (rule.re.test(command)) reasons.push(rule.reason);

@@ -37,7 +37,24 @@ export async function runWithSpinner(task, { title = '', message = 'Đang xử l
  * @param {(key:object, ctx:object)=>string|void} [options.onKey] Trả 'exit' để thoát, hoặc chuỗi lý do khác (vd 'scan') để thoát kèm lý do.
  * @returns {Promise<string>} lý do thoát ('exit' hoặc giá trị onKey trả về)
  */
-export function runPager({ getLines, footer = '↑/↓ Cuộn  ·  PgUp/PgDn  ·  Home/End  ·  Enter/Esc Quay lại', onKey = null }) {
+/**
+ * Các phím mặc định để đóng trình xem và quay lại menu.
+ * Backspace (phím xoá chữ) cũng được tính như Esc/Enter.
+ */
+export function isPagerBackKey(key = {}, sequence = '') {
+  const name = String((key && key.name) || '').toLowerCase();
+  return (
+    name === 'escape' ||
+    name === 'return' ||
+    name === 'enter' ||
+    name === 'q' ||
+    name === 'backspace' ||
+    sequence === '\x7f' ||
+    sequence === '\b'
+  );
+}
+
+export function runPager({ getLines, footer = '↑/↓ Cuộn  ·  PgUp/PgDn  ·  Home/End  ·  Enter/Esc/Backspace Quay lại', onKey = null }) {
   return new Promise((resolve, reject) => {
     const stdin = process.stdin;
     const stdout = process.stdout;
@@ -86,7 +103,7 @@ export function runPager({ getLines, footer = '↑/↓ Cuộn  ·  PgUp/PgDn  ·
 
       const visible = lines.slice(scroll, scroll + visibleRows);
       const footerText = typeof footer === 'function' ? footer({ scroll, maxScroll, visibleRows, total: lines.length }) : footer;
-      const controls = c.gray(footerText || 'Enter/Esc Quay lại');
+      const controls = c.gray(footerText || 'Enter/Esc/Backspace Quay lại');
       let footerLine;
       if (lines.length > visibleRows) {
         const info = c.gray(`Dòng ${formatNumber(scroll + 1, 0)}–${formatNumber(Math.min(lines.length, scroll + visible.length), 0)}/${formatNumber(lines.length, 0)}`);
@@ -156,7 +173,7 @@ export function runPager({ getLines, footer = '↑/↓ Cuộn  ·  PgUp/PgDn  ·
       const page = Math.max(1, visibleRows - 2);
       const isShiftG = name === 'g' && (key.shift || sequence === 'G');
 
-      if (name === 'escape' || name === 'return' || name === 'enter' || name === 'q') {
+      if (isPagerBackKey(key, sequence)) {
         finish('exit');
         return;
       }

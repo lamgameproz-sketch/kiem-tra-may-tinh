@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Kiểm tra màn hình cảm ứng · kiem-tra</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg0: #07111f;
+    --bg1: #0d1f36;
+    --cyan: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --card: rgba(15, 23, 42, 0.72);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+    background: radial-gradient(1200px 800px at 20% 0%, #123256 0%, var(--bg1) 42%, var(--bg0) 100%);
+    color: var(--text);
+  }
+  header {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    padding: 18px 22px 12px;
+    pointer-events: none;
+    z-index: 20;
+    background: linear-gradient(180deg, rgba(7, 17, 31, 0.92), rgba(7, 17, 31, 0));
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: clamp(18px, 2.5vmin, 28px);
+    letter-spacing: 0.04em;
+    color: var(--cyan);
+  }
+  .subtitle { margin: 0; color: var(--muted); font-size: clamp(12px, 1.8vmin, 16px); line-height: 1.45; }
+  .subtitle strong { color: var(--text); }
+  .status-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .progress-track {
+    flex: 1 1 220px;
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.22);
+    overflow: hidden;
+    max-width: 520px;
+  }
+  .progress-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--cyan), var(--green));
+    transition: width 180ms ease;
+  }
+  .counter { font-variant-numeric: tabular-nums; font-size: clamp(13px, 1.9vmin, 17px); color: var(--text); }
+  .counter b { color: var(--green); }
+  .mouse-note {
+    font-size: clamp(11px, 1.6vmin, 14px);
+    color: var(--muted);
+    min-height: 1.4em;
+  }
+  .mouse-note.warn { color: var(--amber); animation: nudge 160ms linear 2; }
+  @keyframes nudge { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+  #stage {
+    position: fixed;
+    inset: 138px 3.5vw 3.5vh;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 2vmin;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .cell { display: flex; align-items: center; justify-content: center; }
+  .target {
+    width: clamp(58px, 10vmin, 104px);
+    height: clamp(58px, 10vmin, 104px);
+    border-radius: 50%;
+    border: 3px solid rgba(56, 189, 248, 0.85);
+    background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.32), rgba(13, 31, 54, 0.75) 70%);
+    box-shadow: 0 0 0 10px rgba(56, 189, 248, 0.10), 0 0 28px rgba(56, 189, 248, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #e0f2fe;
+    font-weight: 700;
+    font-size: clamp(16px, 2.6vmin, 26px);
+    transition: transform 180ms ease, opacity 180ms ease, border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+    opacity: 0.92;
+  }
+  .target.done {
+    border-color: var(--green);
+    background: radial-gradient(circle at 35% 30%, rgba(52, 211, 153, 0.55), rgba(6, 78, 59, 0.75) 72%);
+    box-shadow: 0 0 0 8px rgba(52, 211, 153, 0.14), 0 0 32px rgba(52, 211, 153, 0.38);
+    transform: scale(1.06);
+    opacity: 0.55;
+  }
+  .target.done::after { content: "✓"; }
+
+  .touch-dot {
+    position: fixed;
+    width: 46px;
+    height: 46px;
+    margin: -23px 0 0 -23px;
+    border-radius: 50%;
+    border: 2px solid rgba(125, 211, 252, 0.95);
+    background: radial-gradient(circle, rgba(125, 211, 252, 0.45), rgba(125, 211, 252, 0.05) 70%);
+    pointer-events: none;
+    z-index: 15;
+    animation: dot-fade 520ms ease-out forwards;
+  }
+  @keyframes dot-fade {
+    from { transform: scale(0.7); opacity: 0.95; }
+    to { transform: scale(2.1); opacity: 0; }
+  }
+
+  .cancel-btn {
+    position: fixed;
+    top: 14px; right: 16px;
+    z-index: 40;
+    padding: 10px 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(248, 113, 113, 0.55);
+    background: rgba(127, 29, 29, 0.55);
+    color: #fecaca;
+    font-size: 14px;
+    font-weight: 600;
+    touch-action: manipulation;
+  }
+
+  #overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(3, 10, 20, 0.86);
+    backdrop-filter: blur(4px);
+  }
+  #overlay.show { display: flex; }
+  .panel {
+    width: min(680px, 94vw);
+    border-radius: 22px;
+    padding: 34px 28px;
+    text-align: center;
+    background: var(--card);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  }
+  .panel .icon { font-size: 64px; line-height: 1; margin-bottom: 12px; }
+  .panel h2 { margin: 0 0 10px; font-size: clamp(22px, 3.4vmin, 32px); }
+  .panel p { margin: 8px 0; color: var(--muted); line-height: 1.55; font-size: clamp(13px, 1.9vmin, 17px); }
+  .panel .success h2, .panel.success h2 { color: var(--green); }
+  .panel .fail h2, .panel.fail h2 { color: var(--amber); }
+  .stats { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 18px 0 6px; }
+  .stat { padding: 8px 14px; border-radius: 12px; background: rgba(30, 41, 59, 0.72); font-size: 14px; color: var(--text); }
+  .stat b { color: var(--cyan); }
+  .close-btn {
+    display: inline-block;
+    margin-top: 20px;
+    padding: 12px 24px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #bae6fd;
+    font-weight: 700;
+    touch-action: manipulation;
+  }
+  .hint-small { font-size: 12px; color: var(--muted); margin-top: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>KIỂM TRA MÀN HÌNH CẢM ỨNG</h1>
+    <p class="subtitle">Chạm lần lượt vào <strong>9 vòng tròn</strong> bằng ngón tay. <strong>Chuột, bàn di chuột và bàn phím không có tác dụng</strong> — trang này chỉ phản ứng với cảm ứng.</p>
+    <div class="status-row">
+      <div class="progress-track"><div class="progress-fill" id="progress"></div></div>
+      <div class="counter" id="counter">Đã chạm <b>0</b>/9 điểm</div>
+    </div>
+    <div class="mouse-note" id="mouseNote">Chưa có thao tác chuột nào được ghi nhận.</div>
+  </header>
+
+  <div id="stage" aria-hidden="true"></div>
+  <div class="cancel-btn" id="cancelBtn" role="button" aria-label="Huỷ kiểm tra">Huỷ kiểm tra</div>
+
+  <div id="overlay">
+    <div class="panel" id="panel">
+      <div class="icon" id="overlayIcon">✓</div>
+      <h2 id="overlayTitle">Đạt</h2>
+      <p id="overlayText"></p>
+      <div class="stats" id="overlayStats"></div>
+      <div class="close-btn" id="closeBtn" role="button" aria-label="Đóng tab">Chạm để đóng tab</div>
+      <p class="hint-small">Nếu trình duyệt không cho đóng tab, hãy đóng tab này để quay lại terminal.</p>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  var TOTAL = 9;
+  var POINTS = TOTAL;
+  var stage = document.getElementById('stage');
+  var progressEl = document.getElementById('progress');
+  var counterEl = document.getElementById('counter');
+  var mouseNoteEl = document.getElementById('mouseNote');
+  var overlay = document.getElementById('overlay');
+  var panel = document.getElementById('panel');
+  var overlayIcon = document.getElementById('overlayIcon');
+  var overlayTitle = document.getElementById('overlayTitle');
+  var overlayText = document.getElementById('overlayText');
+  var overlayStats = document.getElementById('overlayStats');
+  var cancelBtn = document.getElementById('cancelBtn');
+  var closeBtn = document.getElementById('closeBtn');
+
+  var targets = [];
+  var touched = new Set();
+  var touchStarts = 0;
+  var mouseIgnored = 0;
+  var nonTouchIgnored = 0;
+  var finished = false;
+  var reported = false;
+  var startTime = Date.now();
+  var lastMoveDot = 0;
+  var activePointers = new Set();
+
+  for (var i = 0; i < TOTAL; i += 1) {
+    var cell = document.createElement('div');
+    cell.className = 'cell';
+    var target = document.createElement('div');
+    target.className = 'target';
+    target.dataset.index = String(i);
+    target.textContent = String(i + 1);
+    cell.appendChild(target);
+    stage.appendChild(cell);
+    targets.push(target);
+  }
+
+  function updateProgress() {
+    var count = touched.size;
+    var pct = Math.round((count / TOTAL) * 100);
+    progressEl.style.width = pct + '%';
+    counterEl.innerHTML = 'Đã chạm <b>' + count + '</b>/' + TOTAL + ' điểm';
+  }
+
+  function markMouseIgnored(type) {
+    if (type === 'mouse') mouseIgnored += 1;
+    else nonTouchIgnored += 1;
+    var total = mouseIgnored + nonTouchIgnored;
+    var parts = [];
+    if (mouseIgnored > 0) parts.push(mouseIgnored + ' lần chuột');
+    if (nonTouchIgnored > 0) parts.push(nonTouchIgnored + ' lần không phải cảm ứng');
+    mouseNoteEl.textContent = 'Đã bỏ qua ' + parts.join(' / ') + ' — chỉ ngón tay (cảm ứng) mới được tính.';
+    mouseNoteEl.classList.remove('warn');
+    void mouseNoteEl.offsetWidth;
+    mouseNoteEl.classList.add('warn');
+  }
+
+  function spawnDot(x, y, color) {
+    var dot = document.createElement('div');
+    dot.className = 'touch-dot';
+    dot.style.left = x + 'px';
+    dot.style.top = y + 'px';
+    if (color) dot.style.borderColor = color;
+    document.body.appendChild(dot);
+    setTimeout(function () { if (dot.parentNode) dot.parentNode.removeChild(dot); }, 560);
+  }
+
+  function targetAt(x, y) {
+    var best = null;
+    var bestDist = Infinity;
+    for (var i = 0; i < targets.length; i += 1) {
+      var t = targets[i];
+      if (t.classList.contains('done')) continue;
+      var r = t.getBoundingClientRect();
+      var cx = r.left + r.width / 2;
+      var cy = r.top + r.height / 2;
+      var radius = Math.max(r.width, r.height) / 2 + 18;
+      var dx = x - cx;
+      var dy = y - cy;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= radius && dist < bestDist) {
+        bestDist = dist;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  function handleTouchStart(x, y, identifier) {
+    if (finished) return;
+    touchStarts += 1;
+    spawnDot(x, y);
+    var target = targetAt(x, y);
+    if (target) {
+      target.classList.add('done');
+      touched.add(target.dataset.index);
+      updateProgress();
+      if (touched.size >= TOTAL) {
+        setTimeout(finishSuccess, 220);
+      }
+    }
+  }
+
+  function handleTouchMove(x, y) {
+    if (finished) return;
+    var now = Date.now();
+    if (now - lastMoveDot > 28) {
+      lastMoveDot = now;
+      spawnDot(x, y, 'rgba(125, 211, 252, 0.6)');
+    }
+  }
+
+  function finishSuccess() {
+    if (finished) return;
+    finished = true;
+    var durationMs = Date.now() - startTime;
+    sendResult({
+      status: 'done',
+      passed: true,
+      total: TOTAL,
+      touched: touched.size,
+      durationMs: durationMs,
+      touchStarts: touchStarts,
+      mouseIgnored: mouseIgnored,
+      nonTouchIgnored: nonTouchIgnored
+    });
+    showOverlay({
+      kind: 'success',
+      icon: '✓',
+      title: 'Đạt — màn hình cảm ứng hoạt động tốt',
+      text: 'Đã nhận đủ ' + TOTAL + '/' + TOTAL + ' điểm chạm bằng ngón tay. Chuột/bàn di chuột không được tính trong bài kiểm tra này.',
+      stats: [
+        ['Điểm chạm', touched.size + '/' + TOTAL],
+        ['Thời gian', (durationMs / 1000).toFixed(1) + ' giây'],
+        ['Thao tác chuột bị bỏ qua', String(mouseIgnored + nonTouchIgnored)]
+      ]
+    });
+  }
+
+  function cancelTest(reason) {
+    if (finished) return;
+    finished = true;
+    sendResult({
+      status: 'cancelled',
+      passed: false,
+      total: TOTAL,
+      touched: touched.size,
+      durationMs: Date.now() - startTime,
+      touchStarts: touchStarts,
+      mouseIgnored: mouseIgnored,
+      nonTouchIgnored: nonTouchIgnored,
+      reason: reason || 'cancelled'
+    });
+    showOverlay({
+      kind: 'fail',
+      icon: '■',
+      title: 'Đã huỷ kiểm tra cảm ứng',
+      text: 'Chưa hoàn tất đủ ' + TOTAL + ' điểm chạm. Bạn có thể đóng tab này để quay lại terminal và chạy lại khi khác.',
+      stats: [
+        ['Điểm chạm', touched.size + '/' + TOTAL],
+        ['Thao tác chuột bị bỏ qua', String(mouseIgnored + nonTouchIgnored)]
+      ]
+    });
+  }
+
+  function showOverlay(opts) {
+    panel.className = 'panel ' + (opts.kind === 'success' ? 'success' : 'fail');
+    overlayIcon.textContent = opts.icon;
+    overlayTitle.textContent = opts.title;
+    overlayText.textContent = opts.text;
+    overlayStats.innerHTML = '';
+    (opts.stats || []).forEach(function (pair) {
+      var div = document.createElement('div');
+      div.className = 'stat';
+      var b = document.createElement('b');
+      b.textContent = String(pair[1]);
+      div.appendChild(document.createTextNode(pair[0] + ': '));
+      div.appendChild(b);
+      overlayStats.appendChild(div);
+    });
+    overlay.classList.add('show');
+  }
+
+  function sendResult(result) {
+    if (reported) return;
+    reported = true;
+    try {
+      fetch('/api/result', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(result),
+        keepalive: true
+      }).catch(function () {});
+    } catch (e) { /* bỏ qua */ }
+  }
+
+  function beaconClose() {
+    if (reported) return;
+    reported = true;
+    try {
+      var payload = JSON.stringify({
+        status: 'cancelled',
+        passed: false,
+        total: TOTAL,
+        touched: touched.size,
+        durationMs: Date.now() - startTime,
+        reason: 'closed',
+        mouseIgnored: mouseIgnored,
+        nonTouchIgnored: nonTouchIgnored
+      });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/result', new Blob([payload], { type: 'application/json' }));
+      } else {
+        fetch('/api/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(function () {});
+      }
+    } catch (e) { /* bỏ qua */ }
+  }
+
+  // Chỉ chấp nhận con trỏ cảm ứng (pointerType === 'touch'). Chuột/bút bị bỏ qua hoàn toàn.
+  if ('PointerEvent' in window) {
+    document.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.cancel-btn, .close-btn')) return;
+      if (e.pointerType === 'touch') {
+        if (e.cancelable) e.preventDefault();
+        activePointers.add(e.pointerId);
+        handleTouchStart(e.clientX, e.clientY, e.pointerId);
+      } else {
+        markMouseIgnored(e.pointerType || 'unknown');
+      }
+    }, { passive: false });
+
+    document.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'touch' && activePointers.has(e.pointerId)) {
+        handleTouchMove(e.clientX, e.clientY);
+      }
+    }, { passive: true });
+
+    function endPointer(e) {
+      if (e.pointerType === 'touch') activePointers.delete(e.pointerId);
+    }
+    document.addEventListener('pointerup', endPointer, { passive: true });
+    document.addEventListener('pointercancel', endPointer, { passive: true });
+  } else {
+    // Dự phòng trình duyệt cũ không có Pointer Events: chỉ nghe touch, không nghe mouse.
+    document.addEventListener('touchstart', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.cancel-btn, .close-btn')) return;
+      if (e.cancelable) e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i += 1) {
+        var t = e.changedTouches[i];
+        handleTouchStart(t.clientX, t.clientY, t.identifier);
+      }
+    }, { passive: false });
+    document.addEventListener('touchmove', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i += 1) {
+        handleTouchMove(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+      }
+    }, { passive: true });
+  }
+
+  // Các thao tác chuột/chuột phải/bàn phím không được kích hoạt bất cứ điều gì.
+  document.addEventListener('mousedown', function (e) {
+    e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('click', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('keydown', function (e) { e.preventDefault(); }, { passive: false });
+
+  function onCancelPointer(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.pointerType === 'touch') cancelTest('cancelled');
+    else markMouseIgnored(e.pointerType || 'unknown');
+  }
+  cancelBtn.addEventListener('pointerdown', onCancelPointer, { passive: false });
+  cancelBtn.addEventListener('touchstart', function (e) {
+    if ('PointerEvent' in window) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.changedTouches && e.changedTouches.length) cancelTest('cancelled');
+  }, { passive: false });
+
+  closeBtn.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.pointerType !== 'touch') { markMouseIgnored(e.pointerType || 'unknown'); return; }
+    try { window.close(); } catch (err) {}
+  }, { passive: false });
+
+  window.addEventListener('pagehide', beaconClose);
+  window.addEventListener('beforeunload', beaconClose);
+
+  updateProgress();
+})();
+</script>
+</body>
+</html>
