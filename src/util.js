@@ -55,7 +55,7 @@ function pickErrorMessage(result, fallback) {
   const stdout = cleanErrorText(result.stdout);
   if (stdout) return truncate(stdout, 400);
   if (result.error) {
-    if (result.error.code === 'ETIMEDOUT') return 'Lệnh chạy quá thời gian chờ.';
+    if (result.error.killed || result.error.code === 'ETIMEDOUT') return 'Lệnh chạy quá thời gian chờ.';
     if (result.error.code === 'ENOENT') return 'Không tìm thấy chương trình cần chạy.';
     return truncate(cleanErrorText(result.error.message), 400);
   }

@@ -431,7 +431,7 @@ export async function getSecurityReport({ timeout = 25000 } = {}) {
 
   const [securityResult, startupResult, hosts] = await Promise.all([
     runPowerShellJson(SECURITY_SCRIPT, { timeout }).catch((error) => ({ __error: errorMessage(error) })),
-    runPowerShellJson(STARTUP_SCRIPT, { timeout: 15000 }).catch((error) => ({ __error: errorMessage(error) })),
+    runPowerShellJson(STARTUP_SCRIPT, { timeout: 30000 }).catch((error) => ({ __error: errorMessage(error) })),
     hostsPromise,
   ]);
 

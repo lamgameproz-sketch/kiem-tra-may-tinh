@@ -58,19 +58,53 @@ function normalizeBlankLines(lines) {
 }
 
 /**
- * Thu thập tất cả nhóm kiểm tra (chạy song song) và tạo báo cáo văn bản.
- * Mỗi nhóm lỗi độc lập sẽ được ghi chú vào báo cáo thay vì làm hỏng toàn bộ.
+ * Chạy các tác vụ có giới hạn số luồng song song. Nếu một tác vụ lỗi (ví dụ
+ * PowerShell quá tải tạm thời trên máy yếu) thì thử lại một lần trước khi bỏ cuộc.
+ * Trả về mảng cùng định dạng với Promise.allSettled để xử lý như cũ.
+ */
+async function settleWithRetry(tasks, concurrency) {
+  const results = new Array(tasks.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (nextIndex < tasks.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      let outcome = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          outcome = { status: 'fulfilled', value: await tasks[index]() };
+          break;
+        } catch (reason) {
+          outcome = { status: 'rejected', reason };
+          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+      }
+      results[index] = outcome;
+    }
+  };
+  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, worker);
+  await Promise.all(workers);
+  return results;
+}
+
+const REPORT_TASK_CONCURRENCY = 2;
+const REPORT_TASK_TIMEOUT = 45000;
+
+/**
+ * Thu thập tất cả nhóm kiểm tra (chạy song song có giới hạn, tự thử lại khi lỗi
+ * tạm thời) và tạo báo cáo văn bản. Mỗi nhóm lỗi độc lập sẽ được ghi chú vào
+ * báo cáo thay vì làm hỏng toàn bộ.
  */
 export async function collectFullReport() {
   const generatedAt = new Date().toISOString();
-  const [systemR, keyboardR, securityR, logsR, hardwareR, networkR] = await Promise.allSettled([
-    getSystemInfo(),
-    detectKeyboards(),
-    getSecurityReport(),
-    getEventLogs({ days: 7, maxEvents: 60 }),
-    getHardwareReport(),
-    getNetworkReport(),
-  ]);
+  const [systemR, keyboardR, securityR, logsR, hardwareR, networkR] = await settleWithRetry([
+    () => getSystemInfo({ timeout: REPORT_TASK_TIMEOUT }),
+    () => detectKeyboards(),
+    () => getSecurityReport({ timeout: REPORT_TASK_TIMEOUT }),
+    () => getEventLogs({ days: 7, maxEvents: 60, timeout: REPORT_TASK_TIMEOUT }),
+    () => getHardwareReport({ timeout: REPORT_TASK_TIMEOUT }),
+    () => getNetworkReport({ timeout: REPORT_TASK_TIMEOUT }),
+  ], REPORT_TASK_CONCURRENCY);
 
   const sections = [];
   const data = {};
@@ -263,7 +297,7 @@ export function reportSummaryLines(result, savedPath) {
     lines.push(`  ${c.cyan('RAM:')} ${formatBytes(mem.used)} / ${formatBytes(mem.total)} đã dùng`);
   }
   if (badSections.length) {
-    lines.push(c.yellow(`  ${badSections.length} nhóm không hoàn tất: ${badSections.map((s) => s.title).join(', ')}.`));
+    lines.push(c.yellow(`  ${badSections.length} nhóm không hoàn tất: ${badSections.map((s) => s.title).join(' · ')}.`));
   }
   return lines;
 }

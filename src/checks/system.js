@@ -147,11 +147,11 @@ async function getFallbackSystemInfo() {
   };
 }
 
-export async function getSystemInfo() {
+export async function getSystemInfo({ timeout = 35000 } = {}) {
   if (process.platform !== 'win32') return getFallbackSystemInfo();
 
   try {
-    const raw = await runPowerShellJson(WINDOWS_INFO_SCRIPT, { timeout: 20000 });
+    const raw = await runPowerShellJson(WINDOWS_INFO_SCRIPT, { timeout });
     if (!raw || raw.Error) throw new Error(raw && raw.Error ? raw.Error : 'Không đọc được thông tin hệ thống.');
     const total = Number(raw.TotalMemory) || 0;
     const free = Number(raw.FreeMemory) || 0;

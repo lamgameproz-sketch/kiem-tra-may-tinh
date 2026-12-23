@@ -267,7 +267,7 @@ kiem-tra report --stdout | Out-File -Encoding utf8 bao-cao.txt
 ```powershell
 git clone https://github.com/lamgameproz-sketch/kiem-tra-may-tinh.git
 cd kiem-tra-may-tinh
-npm test            # chạy 54 bài kiểm thử (node:test), không cần dependency
+npm test            # chạy toàn bộ bài kiểm thử (node:test), không cần dependency
 npm run check       # kiểm tra cú pháp entry point
 node bin/kiem-tra.js --help
 ```
