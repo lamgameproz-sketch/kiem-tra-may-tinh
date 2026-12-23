@@ -49,6 +49,8 @@ npm install -g .
 irm https://raw.githubusercontent.com/lamgameproz-sketch/kiem-tra-may-tinh/main/install.ps1 | iex
 ```
 
+> Script cài đặt để dạng thuần ASCII, không BOM để lệnh `irm ... | iex` chạy ổn định trên cả Windows PowerShell 5.1 và PowerShell 7. Nếu trước đó bạn gặp lỗi `The assignment expression is not valid`, hãy chạy lại lệnh trên.
+
 Sau khi cài, mở terminal mới (nếu cần) và kiểm tra:
 
 ```powershell

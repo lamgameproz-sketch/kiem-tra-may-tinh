@@ -45,6 +45,21 @@ test('package.json: tên gói, bin kiem-tra, ESM và engine Node >= 18', () => {
   assert.equal(pkg.main, undefined);
 });
 
+test('install.ps1 thuần ASCII, không BOM để `irm ... | iex` chạy được trên PowerShell 5.1 và 7', () => {
+  const bytes = readFileSync(new URL('../install.ps1', import.meta.url));
+  assert.notDeepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'không được có UTF-8 BOM');
+  assert.ok(
+    !Array.from(bytes).some((b) => b > 127),
+    'chỉ dùng ký tự ASCII để Windows PowerShell 5.1 đọc đúng khi chạy -File',
+  );
+  const text = bytes.toString('ascii');
+  assert.match(text, /install\.ps1 \| iex/);
+  assert.match(text, /npm install -g \$tarball/);
+  assert.match(text, /-Local/);
+  assert.match(text, /throw/);
+  assert.doesNotMatch(text, /^\s*exit\s+1\b/m, 'không dùng exit để tránh đóng cửa sổ PowerShell khi chạy qua iex');
+});
+
 // ---------------------------------------------------------------------------
 // parseArgs & alias
 // ---------------------------------------------------------------------------

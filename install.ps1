@@ -1,11 +1,14 @@
-﻿# Cài đặt kiem-tra (kiem-tra-may-tinh) trên Windows.
+# Cai dat kiem-tra (kiem-tra-may-tinh) tren Windows.
 #
-# Cách dùng nhanh (tự tải từ GitHub và cài toàn cục):
+# Cach dung nhanh (tu tai tu GitHub va cai toan cuc):
 #   irm https://raw.githubusercontent.com/lamgameproz-sketch/kiem-tra-may-tinh/main/install.ps1 | iex
 #
-# Hoặc tải repo rồi chạy:
+# Hoac tai repo roi chay:
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Local   # cài từ thư mục hiện tại
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Local   # cai tu thu muc hien tai
+#
+# Luu y: tep nay co tinh viet khong dau (ASCII, khong BOM) de chay on dinh
+# voi ca Windows PowerShell 5.1 lan PowerShell 7 khi dung `irm ... | iex`.
 param(
   [string]$Repo = 'lamgameproz-sketch/kiem-tra-may-tinh',
   [string]$Branch = 'main',
@@ -20,49 +23,51 @@ function Write-Step([string]$Message) {
 
 function Require-Command([string]$Name, [string]$Hint) {
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-    throw "Không tìm thấy '$Name'. $Hint"
+    throw "Khong tim thay '$Name'. $Hint"
   }
 }
 
 try {
-  Require-Command 'node' 'Hãy cài Node.js >= 18 từ https://nodejs.org/ rồi chạy lại.'
-  Require-Command 'npm' 'npm thường đi kèm Node.js. Hãy cài lại Node.js >= 18.'
+  Require-Command 'node' 'Hay cai Node.js >= 18 tu https://nodejs.org/ roi chay lai.'
+  Require-Command 'npm' 'npm thuong di kem Node.js. Hay cai lai Node.js >= 18.'
 
   $nodeVersion = (& node -p "process.versions.node") -as [string]
   $major = [int]($nodeVersion.Split('.')[0])
   if ($major -lt 18) {
-    throw "Cần Node.js >= 18 (đang có $nodeVersion). Hãy nâng cấp tại https://nodejs.org/."
+    throw "Can Node.js >= 18 (dang co $nodeVersion). Hay nang cap tai https://nodejs.org/."
   }
   Write-Step "Node.js $nodeVersion, npm $(& npm --version)"
 
   if ($Local) {
     if (-not (Test-Path -LiteralPath (Join-Path (Get-Location) 'package.json'))) {
-      throw 'Không thấy package.json trong thư mục hiện tại. Hãy chạy script trong thư mục đã clone hoặc bỏ -Local.'
+      throw 'Khong thay package.json trong thu muc hien tai. Hay chay script trong thu muc da clone hoac bo -Local.'
     }
-    Write-Step 'Đang cài kiem-tra từ thư mục hiện tại...'
+    Write-Step 'Dang cai kiem-tra tu thu muc hien tai...'
     & npm install -g .
   } else {
     $tarball = "https://github.com/$Repo/archive/refs/heads/$Branch.tar.gz"
-    Write-Step "Đang tải và cài kiem-tra từ $tarball ..."
+    Write-Step "Dang tai va cai kiem-tra tu $tarball ..."
     & npm install -g $tarball
   }
 
   if ($LASTEXITCODE -ne 0) {
-    throw "npm install thất bại (mã $LASTEXITCODE)."
+    throw "npm install that bai (ma $LASTEXITCODE)."
   }
 
   $cmd = Get-Command 'kiem-tra' -ErrorAction SilentlyContinue
   if ($cmd) {
-    Write-Host 'OK! Đã cài kiem-tra. Thử chạy: kiem-tra' -ForegroundColor Green
+    Write-Host 'OK! Da cai kiem-tra. Thu chay: kiem-tra' -ForegroundColor Green
     & kiem-tra --version
   } else {
     $prefix = (& npm config get prefix) -as [string]
-    Write-Host "Đã cài xong nhưng chưa thấy lệnh 'kiem-tra' trong PATH hiện tại." -ForegroundColor Yellow
-    Write-Host "Thư mục npm toàn cục: $prefix" -ForegroundColor Yellow
-    Write-Host 'Hãy mở terminal mới rồi chạy: kiem-tra' -ForegroundColor Yellow
+    Write-Host "Da cai xong nhung chua thay lenh 'kiem-tra' trong PATH hien tai." -ForegroundColor Yellow
+    Write-Host "Thu muc npm toan cuc: $prefix" -ForegroundColor Yellow
+    Write-Host 'Hay mo terminal moi roi chay: kiem-tra' -ForegroundColor Yellow
   }
 }
 catch {
-  Write-Host "LỖI: $($_.Exception.Message)" -ForegroundColor Red
-  exit 1
+  Write-Host "LOI: $($_.Exception.Message)" -ForegroundColor Red
+  # Khong dung `exit 1` de tranh dong cua so PowerShell khi chay qua `irm | iex`.
+  # Nem loi giup `-File` tra ma thoat 1 va van giu phien terminal dang mo.
+  throw
 }
